@@ -15,7 +15,10 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
       <article><h2>Premier paiement par inscrit</h2><strong id="yield"></strong><p id="cohort"></p></article>
     </section>
     <section class="panel"><div class="heading"><div><h2>Inscriptions par jour</h2><p>Objectif quotidien · 100 inscrits</p></div><label>Période <select id="period"><option value="7">7 jours</option><option value="14" selected>14 jours</option><option value="30">30 jours</option></select></label></div>
-      <div class="chart" id="chart" role="img" aria-label="Inscriptions quotidiennes, détail dans le tableau ci-dessous"></div><div class="axis"><span id="start"></span><span>Aujourd’hui · en cours</span></div>
+      <div class="chart" id="chart" role="group" aria-label="Inscriptions quotidiennes">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline id="curve" vector-effect="non-scaling-stroke"></polyline></svg>
+        <div id="points"></div><output id="point-label" hidden></output>
+      </div><div class="axis"><span id="start"></span><span>Aujourd’hui · en cours</span></div>
     </section>
     <section class="panel"><div class="heading"><div><h2>Détail des inscriptions</h2><p>Meta = parcours Meta MC2. Autres = tous les autres parcours, origine inconnue comprise.</p></div></div>
       <div class="scroll"><table><thead><tr><th scope="col">Jour</th><th scope="col">Cible</th>{markets.map(([code,name])=><th scope="col"><abbr title={name}>{code}</abbr></th>)}<th scope="col">Meta</th><th scope="col">Autres</th><th scope="col">Tous pays</th></tr></thead><tbody id="rows"></tbody></table></div>
@@ -36,6 +39,47 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
   const period = el('period') as HTMLSelectElement;
   const refresh = el('refresh') as HTMLButtonElement;
   const sum = (days:Day[],key:keyof Bucket) => days.reduce((total,d)=>total+Object.values(d.markets).reduce((n,b)=>n+b[key],0),0);
+  function renderCurve(view: Day[]) {
+    const chart = el('chart'), points = el('points'), label = el('point-label');
+    const counts = view.map(day => sum([day], 'count'));
+    const ceiling = Math.max(100, ...counts);
+    const heightAt = (value: number) => 95 - 88 * value / ceiling;
+    chart.style.setProperty('--goal-y', heightAt(100) + '%');
+    points.replaceChildren();
+    label.hidden = true;
+    const coordinates: string[] = [];
+    view.forEach((day, index) => {
+      const x = (index + 0.5) * 100 / view.length;
+      const y = heightAt(counts[index]);
+      coordinates.push(x + ',' + y);
+      const hit = document.createElement('button');
+      hit.type = 'button';
+      hit.className = 'day-point';
+      if (index === view.length - 1) hit.classList.add('partial');
+      const count = counts[index];
+      const description = dayLabel(day.day) + ' · ' + count + (count === 1 ? ' inscrit' : ' inscrits');
+      hit.setAttribute('aria-label', description);
+      hit.style.setProperty('--y', y + '%');
+      const show = () => {
+        points.querySelector('.selected')?.classList.remove('selected');
+        hit.classList.add('selected');
+        label.textContent = description;
+        label.style.setProperty('--x', x + '%');
+        label.hidden = false;
+      };
+      hit.onpointerenter = show;
+      hit.onfocus = show;
+      hit.onclick = show;
+      points.append(hit);
+    });
+    el('curve').setAttribute('points', coordinates.join(' '));
+    const clear = () => {
+      label.hidden = true;
+      points.querySelector('.selected')?.classList.remove('selected');
+    };
+    chart.onpointerleave = event => { if (event.pointerType === 'mouse') clear(); };
+    chart.onfocusout = event => { if (!chart.contains(event.relatedTarget as Node | null)) clear(); };
+  }
   function render(){
     const days=data.days, today=days[days.length-1];
     const current=sum([today],'count'), meta=sum([today],'meta');
@@ -45,12 +89,11 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
     const mature=sum(days,'mature'),missing=sum(days,'missingAmounts');
     set('yield',mature && !missing ? euro.format(sum(days,'cents')/100/mature) : '—');
     set('cohort',mature+' inscrits à échéance · '+sum(days,'buyers')+' acheteurs'+(missing?' · montant incomplet':''));
-    const view=days.slice(-Number(period.value)), max=Math.max(100,...view.map(d=>sum([d],'count')))*1.1;
-    const chart=el('chart');chart.replaceChildren();chart.style.setProperty('--goal',(100/max*100)+'%');
+    const view=days.slice(-Number(period.value));
+    renderCurve(view);
     const rows=el('rows');rows.replaceChildren();
     for (const d of view) {
-      const n=sum([d],'count'),m=sum([d],'meta'),bar=document.createElement('div');
-      bar.className='bar'+(d.day===today.day?' partial':'');bar.style.height=(100*n/max)+'%';bar.title=dayLabel(d.day)+' · '+n+' inscrits';chart.append(bar);
+      const n=sum([d],'count'),m=sum([d],'meta');
       const tr=document.createElement('tr');
       for(const v of [dayLabel(d.day),n,...['FR','BE','CH','LU'].map(c=>d.markets[c].count),m,n-m,d.all]){
         const td=document.createElement('td');td.textContent=String(v);tr.append(td);
@@ -73,5 +116,14 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
   period.addEventListener('change',()=>{if(data)render()});refresh.addEventListener('click',load);void load();
 </script>
 <style is:global>
-:root{color-scheme:dark;--bg:#101417;--panel:#191f23;--stroke:#323c42;--muted:#aab8bb;--accent:#8be1c4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf2f1;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:24px clamp(16px,4vw,48px) 64px}header,.controls,.heading,.axis{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding:4px 0 18px;border-bottom:1px solid var(--stroke);color:var(--muted);font-size:.85rem}a{color:var(--accent)}header a{text-decoration:none}h1{font-size:clamp(32px,5.5vw,58px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 10px}h2,p{margin:0}.subtitle,.controls,.panel p,article p,details,.axis{color:var(--muted)}.controls{margin:18px 0;font-size:.82rem}button,select{border:1px solid #48565e;background:var(--panel);color:inherit;border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article,.panel{border:1px solid var(--stroke);background:var(--panel);border-radius:16px;padding:clamp(16px,2vw,24px)}article h2{font-size:.9rem;font-weight:550}article strong{display:block;font-size:clamp(32px,4.5vw,54px);line-height:1.35;letter-spacing:-.045em}article p,.panel p,.axis{font-size:.82rem}.today{background:#153329;border-color:#326550}.today strong{color:#9ff8cf}.panel{margin-top:16px}.heading h2{font-size:1.2rem}.heading label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem}.chart{height:145px;position:relative;display:flex;align-items:flex-end;gap:clamp(2px,.75vw,8px);margin-top:24px;border-bottom:1px solid var(--stroke)}.chart:before{content:'';position:absolute;left:0;right:0;bottom:var(--goal);border-top:1px dashed #729488;pointer-events:none}.bar{flex:1;background:#65b99e;border-radius:4px 4px 0 0;min-width:0}.bar.partial{background:repeating-linear-gradient(135deg,#a4e7cc 0 4px,#588c77 4px 8px)}.axis{margin-top:6px}.scroll{overflow:auto;margin-top:16px}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}th,td{padding:9px 10px;border-bottom:1px solid var(--stroke)}th{color:var(--muted);font-size:.78rem}th:first-child,td:first-child{text-align:left}td:nth-child(2){color:var(--accent);font-weight:700}details{margin-top:20px;font-size:.83rem}summary{cursor:pointer}details p{margin:8px 0;max-width:76ch}[hidden]{display:none!important}@media(max-width:680px){.kpis{grid-template-columns:1fr 1fr}.today{grid-column:1/-1}.heading{align-items:flex-start}.heading label{font-size:0}.heading select{font-size:14px}th,td{padding:8px}.chart{height:120px}}
+:root{color-scheme:dark;--bg:#101417;--panel:#191f23;--stroke:#323c42;--muted:#aab8bb;--accent:#8be1c4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf2f1;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:24px clamp(16px,4vw,48px) 64px}header,.controls,.heading,.axis{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding:4px 0 18px;border-bottom:1px solid var(--stroke);color:var(--muted);font-size:.85rem}a{color:var(--accent)}header a{text-decoration:none}h1{font-size:clamp(32px,5.5vw,58px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 10px}h2,p{margin:0}.subtitle,.controls,.panel p,article p,details,.axis{color:var(--muted)}.controls{margin:18px 0;font-size:.82rem}button,select{border:1px solid #48565e;background:var(--panel);color:inherit;border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article,.panel{border:1px solid var(--stroke);background:var(--panel);border-radius:16px;padding:clamp(16px,2vw,24px)}article h2{font-size:.9rem;font-weight:550}article strong{display:block;font-size:clamp(32px,4.5vw,54px);line-height:1.35;letter-spacing:-.045em}article p,.panel p,.axis{font-size:.82rem}.today{background:#153329;border-color:#326550}.today strong{color:#9ff8cf}.panel{margin-top:16px}.heading h2{font-size:1.2rem}.heading label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem}.chart{height:145px;position:relative;margin-top:36px;border-bottom:1px solid var(--stroke)}
+.chart:before{content:'';position:absolute;left:0;right:0;top:var(--goal-y);border-top:1px dashed #729488}
+.chart svg,#points{position:absolute;inset:0;width:100%;height:100%}
+.chart polyline{fill:none;stroke:#75c4a9;stroke-width:2;stroke-linejoin:round}
+#points{display:flex}.day-point{position:relative;flex:1 1 0;min-width:0;padding:0;border:0;background:transparent;border-radius:0;cursor:crosshair;color:var(--accent)}
+.day-point:before{content:'';position:absolute;left:50%;top:var(--y);width:7px;height:7px;box-sizing:border-box;border-radius:50%;background:currentColor;transform:translate(-50%,-50%)}
+.day-point.partial:before{background:var(--panel);border:2px solid currentColor}.day-point.selected:before{width:11px;height:11px;box-shadow:0 0 0 3px #8be1c433}
+.day-point.selected{background:linear-gradient(to bottom,transparent,#8be1c409)}
+#point-label{position:absolute;z-index:1;pointer-events:none;top:-26px;left:clamp(76px,var(--x),calc(100% - 76px));width:150px;transform:translateX(-50%);text-align:center;background:#263830;color:#dcfff2;border:1px solid #547969;border-radius:7px;padding:3px 0;font-size:.8rem}
+.axis{margin-top:6px}.scroll{overflow:auto;margin-top:16px}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}th,td{padding:9px 10px;border-bottom:1px solid var(--stroke)}th{color:var(--muted);font-size:.78rem}th:first-child,td:first-child{text-align:left}td:nth-child(2){color:var(--accent);font-weight:700}details{margin-top:20px;font-size:.83rem}summary{cursor:pointer}details p{margin:8px 0;max-width:76ch}[hidden]{display:none!important}@media(max-width:680px){.kpis{grid-template-columns:1fr 1fr}.today{grid-column:1/-1}.heading{align-items:flex-start}.heading label{font-size:0}.heading select{font-size:14px}th,td{padding:8px}.chart{height:120px}}
 </style></body></html>
