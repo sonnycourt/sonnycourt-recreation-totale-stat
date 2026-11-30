@@ -1,0 +1,77 @@
+---
+const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Luxembourg']];
+---
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/><meta name="robots" content="noindex,nofollow"/><title>Marchés prioritaires · MC2</title></head>
+<body><main>
+  <header><a href="/es-cockpit/dashboard/">← Cockpit ES2</a><span>MC2 / Acquisition</span></header>
+  <h1>Marchés prioritaires</h1><p class="subtitle">Inscriptions finalisées en France, Belgique, Suisse et Luxembourg.</p>
+  <div class="controls"><span id="status" role="status">Chargement des inscriptions…</span><button id="refresh" type="button">Actualiser</button></div>
+  <p id="login" hidden><a href="/es-cockpit/">Se connecter au cockpit →</a></p>
+  <div id="report" hidden>
+    <section class="kpis" aria-label="Indicateurs">
+      <article class="today"><h2>Inscrits aujourd’hui</h2><strong id="current"></strong><p id="split"></p></article>
+      <article><h2>Moyenne sur 7 jours</h2><strong id="average"></strong><p id="comparison"></p></article>
+      <article><h2>Premier paiement par inscrit</h2><strong id="yield"></strong><p id="cohort"></p></article>
+    </section>
+    <section class="panel"><div class="heading"><div><h2>Inscriptions par jour</h2><p>Objectif quotidien · 100 inscrits</p></div><label>Période <select id="period"><option value="7">7 jours</option><option value="14" selected>14 jours</option><option value="30">30 jours</option></select></label></div>
+      <div class="chart" id="chart" role="img" aria-label="Inscriptions quotidiennes, détail dans le tableau ci-dessous"></div><div class="axis"><span id="start"></span><span>Aujourd’hui · en cours</span></div>
+    </section>
+    <section class="panel"><div class="heading"><div><h2>Détail des inscriptions</h2><p>Meta = parcours Meta MC2. Autres = tous les autres parcours, origine inconnue comprise.</p></div></div>
+      <div class="scroll"><table><thead><tr><th scope="col">Jour</th><th scope="col">Cible</th>{markets.map(([code,name])=><th scope="col"><abbr title={name}>{code}</abbr></th>)}<th scope="col">Meta</th><th scope="col">Autres</th><th scope="col">Tous pays</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </section>
+    <details><summary>Comment lire ces chiffres ?</summary><p>Les journées suivent l’heure de Zurich. La moyenne compare les sept dernières journées complètes aux sept précédentes. Les inscriptions de test sont exclues. Le pays déclaré prime. Quand il manque ou vaut « Autre », l’indicatif du téléphone permet de retrouver les quatre marchés.</p><p>Le rendement porte sur les inscrits des quatre marchés dans les 30 jours affichables dont la fenêtre d’offre est terminée. Il utilise le premier paiement ES2 enregistré dans MC2 et exclut les mensualités suivantes. C’est un montant brut, avant remboursements.</p></details>
+  </div>
+</main>
+<script>
+  const el = (id:string) => document.getElementById(id)!;
+  const set = (id:string,value:string) => { el(id).textContent=value; };
+  type Bucket = {count:number,meta:number,mature:number,buyers:number,cents:number,missingAmounts:number};
+  type Day = {day:string,all:number,markets:Record<string,Bucket>};
+  type Report = {asOf:string,days:Day[]};
+  const number = new Intl.NumberFormat('fr-CH',{maximumFractionDigits:1});
+  const euro = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
+  const dayLabel = (d:string) => new Date(d+'T12:00:00Z').toLocaleDateString('fr-FR',{day:'numeric',month:'short', timeZone:'Europe/Zurich'});
+  let data:Report;
+  const period = el('period') as HTMLSelectElement;
+  const refresh = el('refresh') as HTMLButtonElement;
+  const sum = (days:Day[],key:keyof Bucket) => days.reduce((total,d)=>total+Object.values(d.markets).reduce((n,b)=>n+b[key],0),0);
+  function render(){
+    const days=data.days, today=days[days.length-1];
+    const current=sum([today],'count'), meta=sum([today],'meta');
+    set('current',String(current));set('split',meta+' Meta · '+(current-meta)+' autres');
+    const week=sum(days.slice(-8,-1),'count')/7, previous=sum(days.slice(-15,-8),'count')/7;
+    set('average',number.format(week));set('comparison','contre '+number.format(previous)+' / jour la semaine précédente');
+    const mature=sum(days,'mature'),missing=sum(days,'missingAmounts');
+    set('yield',mature && !missing ? euro.format(sum(days,'cents')/100/mature) : '—');
+    set('cohort',mature+' inscrits à échéance · '+sum(days,'buyers')+' acheteurs'+(missing?' · montant incomplet':''));
+    const view=days.slice(-Number(period.value)), max=Math.max(100,...view.map(d=>sum([d],'count')))*1.1;
+    const chart=el('chart');chart.replaceChildren();chart.style.setProperty('--goal',(100/max*100)+'%');
+    const rows=el('rows');rows.replaceChildren();
+    for (const d of view) {
+      const n=sum([d],'count'),m=sum([d],'meta'),bar=document.createElement('div');
+      bar.className='bar'+(d.day===today.day?' partial':'');bar.style.height=(100*n/max)+'%';bar.title=dayLabel(d.day)+' · '+n+' inscrits';chart.append(bar);
+      const tr=document.createElement('tr');
+      for(const v of [dayLabel(d.day),n,...['FR','BE','CH','LU'].map(c=>d.markets[c].count),m,n-m,d.all]){
+        const td=document.createElement('td');td.textContent=String(v);tr.append(td);
+      }
+      rows.prepend(tr);
+    }
+    set('start',dayLabel(view[0].day));
+  }
+  async function load(){
+    refresh.disabled=true;
+    try {
+      const response=await fetch('/.netlify/functions/admin-mc2-markets',{credentials:'same-origin',cache:'no-store'});
+      if(response.status===401){el('report').hidden=true;el('login').hidden=false;set('status','Connecte-toi pour consulter les chiffres.');return;}
+      if(!response.ok)throw new Error();
+      data=await response.json();render();el('login').hidden=true;el('report').hidden=false;
+      set('status','Actualisé le '+new Date(data.asOf).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · Zurich');
+    } catch {set('status','Actualisation impossible. '+(data?'Dernière lecture affichée du '+new Date(data.asOf).toLocaleString('fr-CH',{timeZone:'Europe/Zurich'}):'Réessaie dans un instant.'));}
+    finally {refresh.disabled=false;}
+  }
+  period.addEventListener('change',()=>{if(data)render()});refresh.addEventListener('click',load);void load();
+</script>
+<style is:global>
+:root{color-scheme:dark;--bg:#101417;--panel:#191f23;--stroke:#323c42;--muted:#aab8bb;--accent:#8be1c4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf2f1;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:24px clamp(16px,4vw,48px) 64px}header,.controls,.heading,.axis{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding:4px 0 18px;border-bottom:1px solid var(--stroke);color:var(--muted);font-size:.85rem}a{color:var(--accent)}header a{text-decoration:none}h1{font-size:clamp(32px,5.5vw,58px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 10px}h2,p{margin:0}.subtitle,.controls,.panel p,article p,details,.axis{color:var(--muted)}.controls{margin:18px 0;font-size:.82rem}button,select{border:1px solid #48565e;background:var(--panel);color:inherit;border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article,.panel{border:1px solid var(--stroke);background:var(--panel);border-radius:16px;padding:clamp(16px,2vw,24px)}article h2{font-size:.9rem;font-weight:550}article strong{display:block;font-size:clamp(32px,4.5vw,54px);line-height:1.35;letter-spacing:-.045em}article p,.panel p,.axis{font-size:.82rem}.today{background:#153329;border-color:#326550}.today strong{color:#9ff8cf}.panel{margin-top:16px}.heading h2{font-size:1.2rem}.heading label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem}.chart{height:145px;position:relative;display:flex;align-items:flex-end;gap:clamp(2px,.75vw,8px);margin-top:24px;border-bottom:1px solid var(--stroke)}.chart:before{content:'';position:absolute;left:0;right:0;bottom:var(--goal);border-top:1px dashed #729488;pointer-events:none}.bar{flex:1;background:#65b99e;border-radius:4px 4px 0 0;min-width:0}.bar.partial{background:repeating-linear-gradient(135deg,#a4e7cc 0 4px,#588c77 4px 8px)}.axis{margin-top:6px}.scroll{overflow:auto;margin-top:16px}table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap}th,td{padding:9px 10px;border-bottom:1px solid var(--stroke)}th{color:var(--muted);font-size:.78rem}th:first-child,td:first-child{text-align:left}td:nth-child(2){color:var(--accent);font-weight:700}details{margin-top:20px;font-size:.83rem}summary{cursor:pointer}details p{margin:8px 0;max-width:76ch}[hidden]{display:none!important}@media(max-width:680px){.kpis{grid-template-columns:1fr 1fr}.today{grid-column:1/-1}.heading{align-items:flex-start}.heading label{font-size:0}.heading select{font-size:14px}th,td{padding:8px}.chart{height:120px}}
+</style></body></html>
