@@ -46,7 +46,7 @@ export function verifiedOrderPayments(order, expectedId) {
   return {available:true,currency:'EUR',gross_minor:gross,refunded_minor:refunds,net_minor:gross-refunds,payments,checked_at:new Date().toISOString(),status:order.payment_status};
 }
 
-async function orderPayments(orderId) {
+export async function orderPayments(orderId) {
   const key=String(process.env.SPIFFY_ONBOARDING_API_KEY || '').trim();
   if (!key) return {available:false};
   try {
