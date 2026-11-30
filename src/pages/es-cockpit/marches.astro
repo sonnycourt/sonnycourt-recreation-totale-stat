@@ -14,35 +14,45 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
       <article><h2>Moyenne sur 7 jours</h2><strong id="average"></strong><p id="comparison"></p></article>
       <article><h2>Premier paiement par inscrit</h2><strong id="yield"></strong><p id="cohort"></p></article>
     </section>
-    <section class="panel"><div class="heading"><div><h2>Inscriptions et encaissements ES2</h2><p>Premier paiement, après remboursements, rattaché au jour d’inscription.</p></div><label>Période <select id="period"><option value="7">7 jours</option><option value="14" selected>14 jours</option><option value="30">30 jours</option></select></label></div>
+    <section class="panel"><div class="heading"><div><h2>Inscriptions et encaissements ES2</h2><p>Premier paiement, après remboursements, rattaché au jour d’inscription.</p></div><label>Période <select id="period"><option value="7">7 jours</option><option value="14" selected>14 jours</option><option value="30">30 jours</option><option value="60">60 jours</option><option value="custom">Dates au choix</option></select></label></div>
+      <form id="dates" hidden><label>Du <input id="from" type="date" required /></label><label>Au <input id="to" type="date" required /></label><button type="submit">Afficher</button></form>
+      <p id="shown-period"></p>
       <div class="scales"><span>● Inscrits <small id="count-scale"></small></span><span>● Encaissé <small id="cash-scale"></small></span></div>
       <div class="chart" id="chart" role="group" aria-label="Inscriptions et encaissements par jour d’inscription">
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline id="curve" vector-effect="non-scaling-stroke"></polyline><path id="cash-curve" vector-effect="non-scaling-stroke"></path></svg>
         <div id="points"></div><output id="point-label" hidden></output>
-      </div><div class="axis"><span id="start"></span><span>Point jaune creux · fenêtre de vente ouverte</span><span>Aujourd’hui</span></div>
+      </div><div class="axis"><span id="start"></span><span>Point jaune creux · fenêtre de vente ouverte</span><span id="end">Aujourd’hui</span></div>
       <p id="cash-relation"></p>
       <p id="cash-warning" hidden>Lecture Spiffy incomplète pour les dates sans point jaune.</p>
     </section>
     <section class="panel"><div class="heading"><div><h2>Détail des inscriptions</h2><p>Meta = parcours Meta MC2. Autres = tous les autres parcours, origine inconnue comprise.</p></div></div>
       <div class="scroll"><table><thead><tr><th scope="col">Jour</th><th scope="col">Cible</th><th scope="col">Encaissé ES2</th>{markets.map(([code,name])=><th scope="col"><abbr title={name}>{code}</abbr></th>)}<th scope="col">Meta</th><th scope="col">Autres</th><th scope="col">Tous pays</th></tr></thead><tbody id="rows"></tbody></table></div>
     </section>
-    <details><summary>Comment lire ces chiffres ?</summary><p>Les journées suivent l’heure de Zurich. La moyenne compare les sept dernières journées complètes aux sept précédentes. Les inscriptions de test sont exclues. Le pays déclaré prime. Quand il manque ou vaut « Autre », l’indicatif du téléphone permet de retrouver les quatre marchés.</p><p>Le rendement porte sur les inscrits des quatre marchés dans les 30 jours affichables dont la fenêtre d’offre est terminée. La courbe jaune inclut le premier paiement ES2 réellement reçu dans Spiffy, après déduction des remboursements sur ce paiement. Les mensualités suivantes et les frais ne sont pas inclus. Le repère horizontal correspond à 100 inscrits. Les deux échelles sont indépendantes. La corrélation de Pearson mesure si les jours à plus fort volume rapportent généralement plus. Un résultat proche de zéro indique peu de lien linéaire au jour le jour.</p></details>
+    <details><summary>Comment lire ces chiffres ?</summary><p>Les journées suivent l’heure de Zurich. La moyenne compare les sept dernières journées complètes aux sept précédentes. Les inscriptions de test sont exclues. Le pays déclaré prime. Quand il manque ou vaut « Autre », l’indicatif du téléphone permet de retrouver les quatre marchés.</p><p>Le rendement porte sur les inscrits des quatre marchés sur la période affichée dont la fenêtre d’offre est terminée. La courbe jaune inclut le premier paiement ES2 réellement reçu dans Spiffy, après déduction des remboursements sur ce paiement. Les mensualités suivantes et les frais ne sont pas inclus. Le repère horizontal correspond à 100 inscrits. Les deux échelles sont indépendantes. La corrélation de Pearson mesure si les jours à plus fort volume rapportent généralement plus. Un résultat proche de zéro indique peu de lien linéaire au jour le jour.</p></details>
   </div>
 </main>
 <script>
+  import { firstMarketDay, marketBatchDays, shiftDay } from '../../lib/mc2-markets-period.mjs';
   const el = (id:string) => document.getElementById(id)!;
   const set = (id:string,value:string) => { el(id).textContent=value; };
   type Bucket = {count:number,meta:number,mature:number,buyers:number,cents:number,missingAmounts:number,received:number,unverified:number};
-  type Day = {day:string,all:number,markets:Record<string,Bucket>};
+  type Day = {day:string,cashUnavailable?:boolean,all:number,markets:Record<string,Bucket>};
   type Report = {asOf:string,days:Day[],cashUnavailable?:boolean};
   const number = new Intl.NumberFormat('fr-CH',{maximumFractionDigits:1});
   const euro = new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
   const dayLabel = (d:string) => new Date(d+'T12:00:00Z').toLocaleDateString('fr-FR',{day:'numeric',month:'short', timeZone:'Europe/Zurich'});
   let data:Report;
+  let view:Day[] = [];
+  const history = new Map<string, Day>();
+  const dates = el('dates') as HTMLFormElement;
+  const fromInput = el('from') as HTMLInputElement;
+  const toInput = el('to') as HTMLInputElement;
+  const today = () => data.days[data.days.length - 1].day;
+  const fullDate = (s:string) => new Date(s+'T12:00:00Z').toLocaleDateString('fr-FR',{dateStyle:'medium', timeZone:'Europe/Zurich'});
   const period = el('period') as HTMLSelectElement;
   const refresh = el('refresh') as HTMLButtonElement;
   const sum = (days:Day[],key:keyof Bucket) => days.reduce((total,d)=>total+Object.values(d.markets).reduce((n,b)=>n+b[key],0),0);
-  const cashCents = (day:Day) => data.cashUnavailable || sum([day],'unverified') ? null : sum([day],'received');
+  const cashCents = (day:Day) => day.cashUnavailable || sum([day],'unverified') ? null : sum([day],'received');
   const openDay = (day:Day) => sum([day],'count') > sum([day],'mature');
   const money = new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2});
   const cashLabel = (day:Day) => {
@@ -52,7 +62,7 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
   function renderCurve(view: Day[]) {
     const chart = el('chart'), points = el('points'), label = el('point-label');
     const counts = view.map(day => sum([day], 'count'));
-    const closed = view.filter(day => !openDay(day) && day.day !== data.days.at(-1)?.day && cashCents(day) !== null);
+    const closed = view.filter(day => !openDay(day) && day.day !== today() && cashCents(day) !== null);
     let relation = 'Corrélation indisponible sur cette période.';
     if (closed.length >= 3) {
       const xs = closed.map(d => sum([d],'count')), ys = closed.map(d => cashCents(d)!);
@@ -86,7 +96,7 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
       const hit = document.createElement('button');
       hit.type = 'button';
       hit.className = 'day-point';
-      if (index === view.length - 1) hit.classList.add('partial');
+      if (day.day === today()) hit.classList.add('partial');
       const count = counts[index];
       const description = dayLabel(day.day) + ' · ' + count + (count === 1 ? ' inscrit' : ' inscrits');
       const receipt = cash[index];
@@ -129,10 +139,11 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
     set('current',String(current));set('split',meta+' Meta · '+(current-meta)+' autres');
     const week=sum(days.slice(-8,-1),'count')/7, previous=sum(days.slice(-15,-8),'count')/7;
     set('average',number.format(week));set('comparison','contre '+number.format(previous)+' / jour la semaine précédente');
-    const mature=sum(days,'mature'),missing=sum(days,'missingAmounts');
-    set('yield',mature && !missing && !data.cashUnavailable ? euro.format(sum(days,'cents')/100/mature) : '—');
-    set('cohort',mature+' inscrits à échéance · '+sum(days,'buyers')+' acheteurs'+(missing || data.cashUnavailable?' · montant incomplet':''));
-    const view=days.slice(-Number(period.value));
+    const mature=sum(view,'mature'),missing=sum(view,'missingAmounts');
+    const incomplete = missing > 0 || view.some(day=>day.cashUnavailable);
+    set('yield',mature && !incomplete ? euro.format(sum(days,'cents')/100/mature) : '—');
+    set('cohort',mature+' inscrits à échéance · '+sum(view,'buyers')+' acheteurs'+(incomplete?' · montant incomplet':''));
+
     renderCurve(view);
     const rows=el('rows');rows.replaceChildren();
     for (const d of view) {
@@ -143,20 +154,80 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
       }
       rows.prepend(tr);
     }
-    set('start',dayLabel(view[0].day));
+    const start=view[0].day, end=view[view.length-1].day;
+    set('start',dayLabel(start));set('end',end === today.day ? 'Aujourd’hui' : dayLabel(end));
+    set('shown-period', 'Du '+fullDate(start)+' au '+fullDate(end)+' · '+view.length+(view.length===1?' jour':' jours'));
   }
-  async function load(){
-    refresh.disabled=true;
+
+  async function getReport(params = ''):Promise<Report> {
+    const response = await fetch('/.netlify/functions/admin-mc2-markets'+params, {credentials:'same-origin',cache:'no-store'});
+    if(response.status===401){
+      el('report').hidden=true;el('login').hidden=false;
+      throw new Error('Connecte-toi pour consulter les chiffres.');
+    }
+    if(!response.ok) throw new Error('Lecture impossible. Réessaie avec Actualiser.');
+    return response.json();
+  }
+
+  function remember(report:Report) {
+    for (const day of report.days) history.set(day.day,{...day,cashUnavailable:!!report.cashUnavailable});
+  }
+
+  async function load(refreshAll=false) {
+    const controls=[refresh,period,fromInput,toInput,dates.querySelector('button')!];
+    for(const control of controls) control.disabled=true;
+    set('status','Chargement des inscriptions…');
     try {
-      const response=await fetch('/.netlify/functions/admin-mc2-markets',{credentials:'same-origin',cache:'no-store'});
-      if(response.status===401){el('report').hidden=true;el('login').hidden=false;set('status','Connecte-toi pour consulter les chiffres.');return;}
-      if(!response.ok)throw new Error();
-      data=await response.json();render();el('login').hidden=true;el('report').hidden=false;
+      if(refreshAll || !data){
+        data=await getReport();
+        history.clear();
+        remember(data);
+      }
+      const last=today();
+      for(const input of [fromInput,toInput]){input.min=firstMarketDay;input.max=last;}
+      if(!fromInput.value) fromInput.value=shiftDay(last,-59);
+      if(!toInput.value) toInput.value=last;
+      const custom=period.value==='custom';
+      const end=custom ? toInput.value : last;
+      const start=custom ? fromInput.value : shiftDay(last,1-Number(period.value));
+      const selected:Day[]=[];
+      for(let day=start;day<=end;day=shiftDay(day,1)){
+        if(!history.has(day)){
+          let batchEnd=day;
+          for(let i=1;i<marketBatchDays;i++){
+            const next=shiftDay(batchEnd,1);
+            if(next>end || history.has(next)) break;
+            batchEnd=next;
+          }
+          remember(await getReport('?'+new URLSearchParams({from:day,to:batchEnd})));
+        }
+        const row=history.get(day);
+        if(!row) throw new Error('Période incomplète. Réessaie avec Actualiser.');
+        selected.push(row);
+      }
+      view=selected;render();el('login').hidden=true;el('report').hidden=false;
       set('status','Actualisé le '+new Date(data.asOf).toLocaleString('fr-CH',{timeZone:'Europe/Zurich',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})+' · Zurich');
-    } catch {set('status','Actualisation impossible. '+(data?'Dernière lecture affichée du '+new Date(data.asOf).toLocaleString('fr-CH',{timeZone:'Europe/Zurich'}):'Réessaie dans un instant.'));}
-    finally {refresh.disabled=false;}
+    } catch(error) {set('status',error instanceof Error?error.message:'Actualisation impossible.');}
+    finally {for(const control of controls) control.disabled=false;}
   }
-  period.addEventListener('change',()=>{if(data)render()});refresh.addEventListener('click',load);void load();
+  function applyRange(refreshAll=false) {
+    if(period.value==='custom'){
+      toInput.setCustomValidity(fromInput.value>toInput.value?'Choisis une fin après le début de la période.':'');
+      if(!dates.reportValidity()) return;
+    }
+    void load(refreshAll);
+  }
+  period.addEventListener('change',()=>{
+    dates.hidden=period.value!=='custom';
+    if(!dates.hidden){
+      fromInput.value=view[0].day;toInput.value=view[view.length-1].day;
+      toInput.setCustomValidity('');fromInput.focus();
+    } else applyRange();
+  });
+  dates.addEventListener('input',()=>toInput.setCustomValidity(''));
+  dates.addEventListener('submit',event=>{event.preventDefault();applyRange()});
+  refresh.addEventListener('click',()=>applyRange(true));
+  void load();
 </script>
 <style is:global>
 :root{color-scheme:dark;--bg:#101417;--panel:#191f23;--stroke:#323c42;--muted:#aab8bb;--accent:#8be1c4}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#edf2f1;font:15px/1.5 Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1080px;margin:auto;padding:24px clamp(16px,4vw,48px) 64px}header,.controls,.heading,.axis{display:flex;align-items:center;justify-content:space-between;gap:16px}header{padding:4px 0 18px;border-bottom:1px solid var(--stroke);color:var(--muted);font-size:.85rem}a{color:var(--accent)}header a{text-decoration:none}h1{font-size:clamp(32px,5.5vw,58px);line-height:1.05;letter-spacing:-.045em;margin:36px 0 10px}h2,p{margin:0}.subtitle,.controls,.panel p,article p,details,.axis{color:var(--muted)}.controls{margin:18px 0;font-size:.82rem}button,select{border:1px solid #48565e;background:var(--panel);color:inherit;border-radius:8px;padding:9px 13px;font:inherit;cursor:pointer}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}article,.panel{border:1px solid var(--stroke);background:var(--panel);border-radius:16px;padding:clamp(16px,2vw,24px)}article h2{font-size:.9rem;font-weight:550}article strong{display:block;font-size:clamp(32px,4.5vw,54px);line-height:1.35;letter-spacing:-.045em}article p,.panel p,.axis{font-size:.82rem}.today{background:#153329;border-color:#326550}.today strong{color:#9ff8cf}.panel{margin-top:16px}.heading h2{font-size:1.2rem}.heading label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:.8rem}.chart{height:145px;position:relative;margin-top:36px;border-bottom:1px solid var(--stroke)}
@@ -173,4 +244,8 @@ const markets = [['FR','France'], ['BE','Belgique'], ['CH','Suisse'], ['LU','Lux
 .scales{display:flex;justify-content:space-between;gap:14px;margin-top:18px;font-size:.85rem;color:var(--accent)}.scales span:last-child,td:nth-child(3){color:#f8cf57}.scales small{font-size:.8rem}
 #cash-curve{fill:none;stroke:#f8cf57;stroke-width:2;stroke-linejoin:round}
 .day-point.has-cash:after{content:'';position:absolute;top:var(--cash-y);left:50%;width:6px;height:6px;box-sizing:border-box;border-radius:50%;background:#f8cf57;transform:translate(-50%,-50%)}.day-point.cash-pending:after{background:var(--panel);border:1.5px solid #f8cf57}.day-point.selected:after{width:10px;height:10px}.axis{gap:5px}.axis span:nth-child(2){text-align:center;font-size:.72rem}#cash-relation{margin-top:12px}#cash-warning{margin-top:8px;color:#f4d8a4}
+#dates{display:flex;flex-wrap:wrap;align-items:flex-end;gap:12px;margin:16px 0}
+#dates label{display:grid;gap:3px;color:var(--muted);font-size:.8rem}
+#dates input{font:inherit;color:inherit;background:var(--bg);border:1px solid #48565e;border-radius:8px;padding:9px;min-width:0}
+#shown-period{margin-top:8px}
 </style></body></html>

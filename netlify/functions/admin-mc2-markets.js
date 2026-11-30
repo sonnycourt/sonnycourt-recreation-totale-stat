@@ -2,6 +2,8 @@ import { getSessionFromRequest } from './lib/admin-es2-verify-cookie.mjs';
 import { orderPayments } from './lib/marketing-journeys.mjs';
 import { supabaseGet } from './lib/supabase-rest.mjs';
 
+import { firstMarketDay, marketBatchDays, shiftDay, validMarketDay } from '../../src/lib/mc2-markets-period.mjs';
+
 const dateFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' });
 const dayMs = 86_400_000;
 const pageSize = 500;
@@ -20,11 +22,11 @@ function bucket() {
   return { count: 0, meta: 0, mature: 0, buyers: 0, cents: 0, missingAmounts: 0, received: 0, unverified: 0 };
 }
 
-export function summarize(registrations, tests, now, cashByToken = new Map()) {
+export function summarize(registrations, tests, now, cashByToken = new Map(), range) {
   const today = dateFormat.format(now);
   const dates = new Map();
-  for (let offset = 29; offset >= 0; offset--) {
-    const day = new Date(Date.parse(today + 'T12:00:00Z') - offset * dayMs).toISOString().slice(0,10);
+  const start = range?.from ?? shiftDay(today, -29), end = range?.to ?? today;
+  for (let day = start; day <= end; day = shiftDay(day, 1)) {
     dates.set(day, { day, all: 0, markets: Object.fromEntries(['FR','BE','CH','LU'].map(code => [code, bucket()])) });
   }
   for (const row of registrations) {
@@ -112,25 +114,41 @@ async function cohortReceipts(rows, tests, since) {
   return cash;
 }
 
-export async function readMarkets(now = new Date()) {
+export async function readMarkets(now = new Date(), range) {
+  const end = range?.to ?? dateFormat.format(now);
+  const start = range?.from ?? shiftDay(end, -29);
+  // Zurich midnight falls on the preceding UTC day. Calendar-day filtering below handles both DST offsets.
+  const since = shiftDay(start, -1) + 'T22:00:00Z';
+  const until = new Date(Math.min(now.getTime(), Date.parse(shiftDay(end, 1) + 'T00:00:00Z'))).toISOString();
   const query = new URLSearchParams({ select: 'token,pays,telephone,traffic_source,registration_completed_at,session_starts_at,offer_expires_at,purchased_at' });
-  query.append('registration_completed_at','gte.' + new Date(now.getTime() - 31 * dayMs).toISOString());
-  query.append('registration_completed_at','lte.' + now.toISOString());
-  const [rows, tests] = await Promise.all([
+  query.append('registration_completed_at','gte.' + since);
+  query.append('registration_completed_at','lte.' + until);
+  const [candidates, tests] = await Promise.all([
     readAll('mc2_registrations',query),
     readAll('mc2_tracking_test_registrations',{ select: 'token' })
   ]);
+  const rows = candidates.filter(r => {
+    const day = dateFormat.format(new Date(r.registration_completed_at));
+    return day >= start && day <= end;
+  });
   const excluded = new Set(tests.map(row => row.token));
   let cash;
-  try { cash = await cohortReceipts(rows, excluded, new Date(now.getTime() - 31 * dayMs).toISOString()); }
-  catch { return { ...summarize(rows, excluded, now), cashUnavailable: true }; }
-  return summarize(rows, excluded, now, cash);
+  try { cash = await cohortReceipts(rows, excluded, since); }
+  catch { return { ...summarize(rows, excluded, now, new Map(), range), cashUnavailable: true }; }
+  return summarize(rows, excluded, now, cash, range);
 }
 
 export default async function handler(req) {
   const json = (status, body) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
   if (req.method !== 'GET') return json(405,{error: 'Méthode non autorisée'});
   if (!getSessionFromRequest(req)) return json(401,{error: 'Connexion au cockpit requise'});
-  try { return json(200, await readMarkets()); }
+  const params = new URL(req.url).searchParams;
+  const from = params.get('from'), to = params.get('to'), now = new Date();
+  const custom = from !== null || to !== null;
+  if (custom && (!validMarketDay(from) || !validMarketDay(to) || from < firstMarketDay ||
+      to < from || to > dateFormat.format(now) || to > shiftDay(from, marketBatchDays - 1))) {
+    return json(400, { error: 'Intervalle de dates invalide.' });
+  }
+  try { return json(200, await readMarkets(now, custom ? { from, to } : undefined)); }
   catch { return json(503,{error: 'Données momentanément indisponibles.'}); }
 }
