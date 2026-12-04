@@ -43,7 +43,7 @@ export async function loadOnboardingPayments(db,scope,{read=spiffyRead,store=def
     if(cases.length>500)throw new Error('payment_view_limit');
   }
   const linked=cases.filter(c=>Number.isSafeInteger(c.registration_id));
-  const registrations=linked.length?await db(`mc2_registrations?id=in.(${linked.map(c=>c.registration_id).join(',')})&select=id,token`):[];
+  const registrations=linked.length?await db(`mc2_registrations?id=in.(${linked.map(c=>c.registration_id).join(',')})&select=id,token,checkout_last_payment_mode`):[];
   const events=registrations.length?await db(`mc2_funnel_events?token=in.(${registrations.map(r=>encodeURIComponent(quote(r.token))).join(',')})&event_name=eq.purchase_completed&metadata->>provider=eq.spiffy&select=token,metadata&limit=1000`):[];
   if(events.length>=1000)throw new Error('event_limit');
   const tokens=new Map(registrations.map(r=>[r.id,r.token]));
@@ -59,7 +59,7 @@ export async function loadOnboardingPayments(db,scope,{read=spiffyRead,store=def
       const orderIds=[...new Set(events.filter(e=>e.token===tokens.get(c.registration_id)).map(e=>e.metadata?.order_id).filter(numeric).map(String))];
       const cacheKey=createHash('sha256').update(JSON.stringify([c.id,c.email,c.plan,c.purchased_at,orderIds])).digest('hex');
       const previous=await store.get(cacheKey).catch(()=>null);
-      if(previous?.version===1&&Date.parse(previous.facts.checked_at)>now-TTL){results[i]={...base,...previous.facts,available:true,stale:false};continue;}
+      if(previous?.version===2&&Date.parse(previous.facts.checked_at)>now-TTL){results[i]={...base,...previous.facts,available:true,stale:false};continue;}
       try{
         let orderId;
         if(c.source==='mc2'){
@@ -78,11 +78,14 @@ export async function loadOnboardingPayments(db,scope,{read=spiffyRead,store=def
         if(String(order.id)!==orderId)throw new Error('unverified_order');
         order.payments=await allPages(boundedRead,'payments',{'filter[order_id]':orderId});
         if(order.payments.some(p=>String(p.order_id)!==orderId))throw new Error('unverified_payments');
-        const facts=spiffyFacts(order,c,now);
+        const mode=registrations.find(r=>r.id===c.registration_id)?.checkout_last_payment_mode;
+        if(c.plan==='paid_monthly'&&!['spiffy_12x197','spiffy_3x767'].includes(mode))throw new Error('unverified_payment_mode');
+        const verifiedCase=c.plan==='paid_monthly'&&mode==='spiffy_3x767'?{...c,plan:'legacy_three'}:c;
+        const facts=spiffyFacts(order,verifiedCase,now);
         results[i]={...base,...facts,available:true,stale:false};
-        await store.set(cacheKey,{version:1,facts}).catch(()=>{});
+        await store.set(cacheKey,{version:2,facts}).catch(()=>{});
       }catch{
-        results[i]=previous?.version===1?{...base,...previous.facts,available:true,stale:true}:base;
+        results[i]=previous?.version===2?{...base,...previous.facts,available:true,stale:true}:base;
       }
     }
   }

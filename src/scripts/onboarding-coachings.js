@@ -20,11 +20,11 @@ export function mountCoachings({form,row,saved,ready,zone}) {
   form.querySelector('.coaching-date').remove();
   form.querySelector('.savebar').insertAdjacentHTML('beforebegin',`<section class="detail-section coaching-section" id="coachings">
     <div class="section-heading"><div><p class="eyebrow">ACCOMPAGNEMENT INDIVIDUEL</p><h3>Les 3 coachings</h3></div><span class="coaching-progress" id="coaching-progress"></span></div>
-    <p class="small coaching-intro">Un espace par séance. Tes notes restent privées.</p>
+    <p class="small coaching-intro">Vérifie les mensualités dans les 24 h avant le rendez-vous. Une absence non annoncée ou une annulation tardive de l’élève décompte une séance.</p>
     <div class="coaching-cards">${slots.map(s=>`<details class="coaching-card" data-coaching="${s.number}" ${s.number===firstOpen?'open':''}>
       <summary><span class="coaching-number">${String(s.number).padStart(2,'0')}</span><span class="coaching-summary"><strong>Coaching ${s.number}</strong><small data-coaching-date></small></span><span class="coaching-status" data-coaching-status></span><span class="coaching-chevron" aria-hidden="true">⌄</span></summary>
       <div class="coaching-body"><div class="coaching-fields">
-        <label>Statut<select name="coaching_${s.number}_status">${Object.entries(COACHING_STATUSES).map(([v,l])=>`<option value="${v}" ${s.status===v?'selected':''}>${l}</option>`).join('')}</select></label>
+        <p class="small">${esc(row.coaching_payment_labels?.[s.number]||'')}</p><label>Statut<select name="coaching_${s.number}_status">${Object.entries(COACHING_STATUSES).filter(([v])=>v!=='unpaid_cancelled'||s.status===v).map(([v,l])=>`<option value="${v}" ${s.status===v?'selected':''}>${l}</option>`).join('')}</select></label>
         <label>Date et heure<input type="datetime-local" name="${s.number===1?'coaching_at':`coaching_${s.number}_at`}" value="${localTime(s.scheduled_at)}" /></label>
         <label>Durée réalisée <span class="optional">en minutes</span><input type="number" name="coaching_${s.number}_duration" min="1" max="240" step="1" placeholder="Ex. 60" value="${s.duration_minutes??''}" /></label>
       </div><label class="coaching-notes">Notes de la séance<textarea name="coaching_${s.number}_notes" maxlength="6000" rows="4" placeholder="Ce qui a été travaillé, ce qui a évolué, le prochain pas…">${esc(s.notes)}</textarea></label>
@@ -37,19 +37,19 @@ export function mountCoachings({form,row,saved,ready,zone}) {
       const n=Number(card.dataset.coaching),status=form.elements[`coaching_${n}_status`].value;
       const at=form.elements[n===1?'coaching_at':`coaching_${n}_at`];
       const duration=form.elements[`coaching_${n}_duration`];
-      at.required=['completed','absent','cancelled'].includes(status);duration.required=status==='completed';
-      at.setCustomValidity(['completed','absent'].includes(status)&&at.value&&new Date(at.value).getTime()>Date.now()+300000?'Une séance réalisée ou une absence ne peut pas être dans le futur.':'');
-      if(status==='completed')done++;
+      at.required=['completed','absent','cancelled','unannounced','late_cancel','unpaid_cancelled'].includes(status);duration.required=status==='completed';
+      at.setCustomValidity(['completed','absent','unannounced'].includes(status)&&at.value&&new Date(at.value).getTime()>Date.now()+300000?'Une séance réalisée ou une absence ne peut pas être dans le futur.':'');
+      if(['completed','unannounced','late_cancel'].includes(status))done++;
       card.querySelector('[data-coaching-status]').textContent=COACHING_STATUSES[status];
       card.querySelector('[data-coaching-status]').dataset.status=status;
       card.querySelector('[data-coaching-date]').textContent=at.value?new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'}).format(new Date(at.value)):'Date à définir';
     }
-    form.querySelector('#coaching-progress').textContent=`${done} / 3 réalisés`;
+    form.querySelector('#coaching-progress').textContent=`${done} / 3 décomptés · ${3-done} restant(s)`;
   };
   form.querySelector('#coachings').addEventListener('input',e=>{
     const card=e.target.closest('[data-coaching]');
     if(card){const n=Number(card.dataset.coaching),status=form.elements[`coaching_${n}_status`],at=form.elements[n===1?'coaching_at':`coaching_${n}_at`];
-      if(e.target===at&&at.value&&status.value==='pending')status.value='planned';
+      if(e.target===at&&at.value&&['pending','unpaid_cancelled','cancelled'].includes(status.value))status.value='planned';
       if(e.target===status&&status.value==='pending')at.value='';
     }sync();
   });

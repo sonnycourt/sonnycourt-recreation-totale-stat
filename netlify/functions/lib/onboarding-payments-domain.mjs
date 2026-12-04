@@ -1,5 +1,5 @@
 // Données financières uniquement issues de Spiffy ; jamais du statut d'achat à 0 €.
-export const PLAN_AMOUNTS={twelve:19700,six:34700,legacy_three:76700};
+export const PLAN_AMOUNTS={paid_monthly:19700,twelve:19700,six:34700,legacy_three:76700};
 const time=v=>Number.isFinite(Date.parse(v))?Date.parse(v):0;
 const iso=v=>time(v)?new Date(v).toISOString():null;
 const id=v=>String(v??'');
@@ -26,7 +26,7 @@ export function paymentCycles(payments,amount) {
 export function spiffyFacts(order,caseRow,now=Date.now()) {
   const amount=PLAN_AMOUNTS[caseRow.plan];
   if(!amount||!order||!Array.isArray(order.payments)||String(order.currency).toLowerCase()!=='eur')throw new Error('unverified_order');
-  const contracts=caseRow.plan==='legacy_three'?order.paymentplans:order.subscriptions;
+  const contracts=caseRow.plan==='paid_monthly'?[...(order.subscriptions||[]),...(order.paymentplans||[])]:caseRow.plan==='legacy_three'?order.paymentplans:order.subscriptions;
   if(!Array.isArray(contracts)||contracts.length!==1)throw new Error('ambiguous_contract');
   const contract=contracts[0];
   if(id(contract.order_id)!==id(order.id))throw new Error('unverified_contract');
@@ -52,7 +52,11 @@ export function spiffyFacts(order,caseRow,now=Date.now()) {
   let firstState=first?.state;
   if(!firstState)firstState=terminal?'stopped':nextDate&&time(nextDate)>now?'upcoming':'pending';
   const latest=cycles.at(-1);
-  return {first_status:firstState,first_date:first?.date||nextDate,paid_count:cycles.filter(p=>p.state==='paid').length,
+  const unresolved=cycles.some(c=>c.state==='failed');
+  const uncertain=cycles.some(c=>['refunded','disputed','pending'].includes(c.state));
+  const arrears=(!terminal||contract.status==='defaulted')&&unresolved&&!uncertain?'unpaid':
+    !unresolved&&!uncertain&&(!terminal||contract.status==='completed')&&(cycles.length>0||firstState==='upcoming')?'clear':'unknown';
+  return {arrears,first_status:firstState,first_date:first?.date||nextDate,paid_count:cycles.filter(p=>p.state==='paid').length,
     next_date:nextDate,next_status:terminal?'stopped':latest?.state==='failed'?'failed':nextDate&&time(nextDate)>now?'upcoming':'pending',
     amount_minor:amount,currency:'EUR',checked_at:new Date(now).toISOString()};
 }

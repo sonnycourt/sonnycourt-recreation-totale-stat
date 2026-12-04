@@ -22,6 +22,10 @@ let c=JSON.parse(JSON.stringify((await db.query('select * from onboarding_cases'
 const before=JSON.stringify(c);
 const sql=await readFile(new URL('../sql/onboarding_coaching_sessions.sql',import.meta.url),'utf8');
 await db.exec(sql);await db.exec(sql);
+await db.exec(await readFile(new URL('../sql/onboarding_organization.sql',import.meta.url),'utf8'));
+const balanceMigration=await readFile(new URL('../sql/onboarding_coaching_balance.sql',import.meta.url),'utf8');
+await db.exec(balanceMigration);
+await db.exec(balanceMigration);
 assert.equal(JSON.stringify((await db.query('select * from onboarding_cases')).rows[0]),before,'migration additive, ne touche aucune fiche');
 let sessions=coachingSlots(c);
 assert.equal(sessions[0].status,'planned');
@@ -129,5 +133,18 @@ assert.equal(calls.findLast(([path])=>path==='rpc/onboarding_save_with_coachings
 assert.equal((await handler(req({...body,coachings:[]}))).status,400);
 const {coachings,...legacy}=body;assert.equal((await handler(req(legacy))).status,200);
 assert.equal(calls.findLast(([path])=>path.startsWith('rpc/'))[0],'rpc/onboarding_save_case_v2');
+
+await db.exec(balanceMigration);
+// Une nouvelle date ne peut pas être annulée par le résultat du contrôle de l'ancienne.
+const testCase=(await db.query(`insert into onboarding_cases(email,source,assigned_closer_id,display_name,purchased_at,plan,coaching_at,coaching_booked)
+ values('balance@example.test','mc2',22,'Test',now()-interval '70 days','twelve',now()+interval '23 hours',true) returning id,coaching_at`)).rows[0];
+const at=testCase.coaching_at.toISOString();
+const record=(date,status)=>db.query('select onboarding_record_coaching_check($1,1,$2,$3,$4)',[testCase.id,date,status,'twelve']);
+await record(at,'unknown');
+assert.equal((await db.query('select count(*)::int n from onboarding_coaching_due where case_id=$1',[testCase.id])).rows[0].n,1);
+await record(at,'unpaid');
+await record(at,'clear');
+assert.equal((await db.query('select status from onboarding_coaching_sessions where case_id=$1',[testCase.id])).rows[0].status,'unpaid_cancelled');
+assert.equal((await db.query('select decision from onboarding_coaching_checks where case_id=$1',[testCase.id])).rows[0].decision,'unpaid');
 await db.close();
 console.log('PASS coachings + sécurité notes : migration x3, baseline intacte, versions anciennes/nouvelles, suppressions récupérables, archive append-only, échec archive = écriture annulée, atomicité, retries, conflits, droits et API. Aucun réseau ni donnée réelle.');

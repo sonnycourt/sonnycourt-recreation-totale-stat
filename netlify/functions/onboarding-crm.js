@@ -4,9 +4,9 @@ import { FILTERS, isUuid, validateCommand, validateDeletion, presentCase, SUCCES
 import { COUNTRY_GROUPS } from './lib/onboarding-country-groups.mjs';
 import { listCountryGroup } from './lib/onboarding-country-list.mjs';
 import { loadOnboardingPayments } from './lib/onboarding-payments.mjs';
-import { validateCoachings } from './lib/onboarding-coachings.mjs';
+import { coachingSlots, validateCoachings } from './lib/onboarding-coachings.mjs';
 import { validateOrganization,withOrganization } from './lib/onboarding-organization.mjs';
-import { loadAgenda,validAgendaRange } from './lib/onboarding-agenda.mjs';
+import { attachCoachingChecks, coachingPaymentLabel, loadAgenda,validAgendaRange } from './lib/onboarding-agenda.mjs';
 import { loadSonnyFeedback } from './lib/sonny-feedback.mjs';
 
 const reply = (status, data) => new Response(JSON.stringify({...data,serverNow:new Date().toISOString()}), { status, headers: {
@@ -97,7 +97,9 @@ export function createHandler(db = database, payments = loadOnboardingPayments) 
           catch { /* Migration non installée / panne : l'accueil existant reste accessible. */ }
           const organized=await withOrganization(db,[timed],scope);
           const sonnyFeedback = await loadSonnyFeedback(db,row.email);
-          return reply(200, { case: presentCase(organized.rows[0]), organizationReady:organized.ready, events:events.map(e=>({...e,can_delete:actor.role==='owner'||e.actor_id===actor.id})), actor, coachings, sonnyFeedback });
+          await attachCoachingChecks(db,[row]);
+          const labels=Object.fromEntries(coachingSlots(row,coachings||[]).map(slot=>[slot.number,coachingPaymentLabel(row.plan,slot,row.checks)]));
+          return reply(200, { case: {...presentCase(organized.rows[0]),coaching_payment_labels:labels}, organizationReady:organized.ready, events:events.map(e=>({...e,can_delete:actor.role==='owner'||e.actor_id===actor.id})), actor, coachings, sonnyFeedback });
         }
         const filter = url.searchParams.get('filter') || 'all';
         const group = url.searchParams.get('country_group') || 'all';
