@@ -6,7 +6,7 @@ import { listCountryGroup } from './lib/onboarding-country-list.mjs';
 import { loadOnboardingPayments } from './lib/onboarding-payments.mjs';
 import { coachingSlots, validateCoachings } from './lib/onboarding-coachings.mjs';
 import { validateOrganization,withOrganization } from './lib/onboarding-organization.mjs';
-import { attachCoachingChecks, coachingPaymentLabel, loadAgenda,validAgendaRange } from './lib/onboarding-agenda.mjs';
+import { upcomingPaymentAlerts, attachCoachingChecks, coachingPaymentLabel, loadAgenda,validAgendaRange } from './lib/onboarding-agenda.mjs';
 import { loadSonnyFeedback } from './lib/sonny-feedback.mjs';
 
 const reply = (status, data) => new Response(JSON.stringify({...data,serverNow:new Date().toISOString()}), { status, headers: {
@@ -113,7 +113,8 @@ export function createHandler(db = database, payments = loadOnboardingPayments) 
         // Aucun changement de schéma ni suppression des dossiers terminés.
         const result = await listCountryGroup(db,scope,{group,filter,search,offset});
         const timed=await withContactTimings(db,result.cases,scope);
-        return reply(200, { ...result, cases: timed.map(presentCase), actor, syncWarning, refreshedAt: new Date().toISOString() });
+        const paymentAlerts=actor.role==='owner'?await upcomingPaymentAlerts(db).catch(()=>null):[];
+        return reply(200, { ...result, cases: timed.map(presentCase), actor, paymentAlerts, syncWarning, refreshedAt: new Date().toISOString() });
       }
 
       if (!req.headers.get('content-type')?.startsWith('application/json')) return reply(415, { error: 'Format invalide.' });

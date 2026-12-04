@@ -107,6 +107,12 @@ async function loadList(append=false) {
     const fresh=state.cases.find(c=>c.id===state.current?.id);
     if(fresh&&fresh.version>=state.current.version)state.current.purchased_at=fresh.purchased_at;
     $('actor-name').textContent=data.actor.name;
+    const alerts=$('payment-alerts');
+    alerts.hidden=data.actor.role!=='owner'||data.paymentAlerts?.length===0;
+    if(!alerts.hidden)alerts.innerHTML=data.paymentAlerts?
+      '<strong>Coachings · suivi administratif</strong>'+data.paymentAlerts.map(a=>`<p><button type="button" class="quiet" data-case="${esc(a.id)}">${esc(a.name)}</button> · ${esc(fmtTime(a.at))} · ${esc(a.message)}</p>`).join(''):
+      'Alertes de paiement temporairement indisponibles.';
+
     $('sonny-feedback-link').hidden=data.actor.role!=='owner'&&!demo;
     if(demo)$('sonny-feedback-link').href='/retours-sonny/?demo=1';
     $('actor-photo').hidden=Number(data.actor.id)!==22;
@@ -325,6 +331,7 @@ async function deleteEvent(id) {
   finally{state.saving=false;$('detail').inert=false;}
 }
 
+$('payment-alerts').addEventListener('click',e=>{const b=e.target.closest('[data-case]');if(b)selectCase(b.dataset.case);});
 $('case-list').addEventListener('click',(e)=>{const b=e.target.closest('[data-case]');if(b)selectCase(b.dataset.case);});
 const payments=setupPayments({api,demo,demoCases,onView:active=>{agenda.select(false);$('sync-label').textContent=active?'Spiffy · cache de 30 minutes':'Actualisation automatique · 60 s';}});
 const agenda=setupAgenda({api,

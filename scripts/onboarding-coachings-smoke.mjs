@@ -146,5 +146,15 @@ await record(at,'unpaid');
 await record(at,'clear');
 assert.equal((await db.query('select status from onboarding_coaching_sessions where case_id=$1',[testCase.id])).rows[0].status,'unpaid_cancelled');
 assert.equal((await db.query('select decision from onboarding_coaching_checks where case_id=$1',[testCase.id])).rows[0].decision,'unpaid');
+const timingSQL=await readFile(new URL('../sql/onboarding_coaching_48h_26h.sql',import.meta.url),'utf8');
+await db.exec(timingSQL);await db.exec(timingSQL);
+for(const [hours,decision,expected] of [[49,'unpaid',null],[47,'unpaid','unknown'],[26.5,'clear','clear'],[25.9,'unpaid','unpaid'],[24,'unpaid',null],[20,'unpaid',null]]){
+  const row=(await db.query(`insert into onboarding_cases(email,source,assigned_closer_id,display_name,purchased_at,plan,coaching_at,coaching_booked)
+  values($1,'mc2',22,'Test',now()-interval '70 days','twelve',now()+$2*interval '1 hour',true) returning id,coaching_at`,[hours+'@example.test',hours])).rows[0];
+  await db.query('select onboarding_record_coaching_check($1,1,$2,$3,$4)',[row.id,row.coaching_at,decision,'twelve']);
+  const check=(await db.query('select decision from onboarding_coaching_checks where case_id=$1',[row.id])).rows[0];
+  assert.equal(check?.decision??null,expected);
+  assert.equal((await db.query("select count(*)::int n from onboarding_coaching_sessions where case_id=$1 and status='unpaid_cancelled'",[row.id])).rows[0].n,expected==='unpaid'?1:0);
+}
 await db.close();
 console.log('PASS coachings + sécurité notes : migration x3, baseline intacte, versions anciennes/nouvelles, suppressions récupérables, archive append-only, échec archive = écriture annulée, atomicité, retries, conflits, droits et API. Aucun réseau ni donnée réelle.');

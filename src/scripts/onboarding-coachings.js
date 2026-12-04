@@ -20,7 +20,7 @@ export function mountCoachings({form,row,saved,ready,zone}) {
   form.querySelector('.coaching-date').remove();
   form.querySelector('.savebar').insertAdjacentHTML('beforebegin',`<section class="detail-section coaching-section" id="coachings">
     <div class="section-heading"><div><p class="eyebrow">ACCOMPAGNEMENT INDIVIDUEL</p><h3>Les 3 coachings</h3></div><span class="coaching-progress" id="coaching-progress"></span></div>
-    <p class="small coaching-intro">Vérifie les mensualités dans les 24 h avant le rendez-vous. Une absence non annoncée ou une annulation tardive de l’élève décompte une séance.</p>
+    <p class="small coaching-intro">Le CRM vérifie les mensualités à H−48 puis à H−26. Consulte le statut dans ton agenda avant la séance. Une absence non annoncée ou une annulation tardive de l’élève décompte une séance.</p>
     <div class="coaching-cards">${slots.map(s=>`<details class="coaching-card" data-coaching="${s.number}" ${s.number===firstOpen?'open':''}>
       <summary><span class="coaching-number">${String(s.number).padStart(2,'0')}</span><span class="coaching-summary"><strong>Coaching ${s.number}</strong><small data-coaching-date></small></span><span class="coaching-status" data-coaching-status></span><span class="coaching-chevron" aria-hidden="true">⌄</span></summary>
       <div class="coaching-body"><div class="coaching-fields">

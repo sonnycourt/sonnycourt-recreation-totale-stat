@@ -57,7 +57,7 @@ export async function attachCoachingChecks(db,rows) {
     const ids=batch.map(r=>r.id);
     if(!ids.every(isUuid))throw Error('invalid case');
     try{
-      const checks=await db(`onboarding_coaching_checks?case_id=in.(${ids.join(',')})&select=case_id,number,scheduled_at,decision&order=checked_at.desc&limit=1000`);
+      const checks=await db(`onboarding_coaching_checks?case_id=in.(${ids.join(',')})&select=case_id,number,scheduled_at,decision,checked_at,precheck_decision&order=checked_at.desc&limit=1000`);
       for(const row of batch)row.checks=checks.filter(c=>c.case_id===row.id);
     }catch{/* Le contrôle apparaît à vérifier si la source manque. */}
   }
@@ -65,9 +65,27 @@ export async function attachCoachingChecks(db,rows) {
 export function coachingPaymentLabel(plan,slot,checks=[]) {
   if(slot.status==='unpaid_cancelled')return 'Annulé pour impayé · 0 € · crédit conservé';
   if(slot.status!=='planned'||!slot.scheduled_at||!['paid_monthly','six','twelve','legacy_three'].includes(plan))return '';
-  const decision=checks.find(c=>c.number===slot.number&&Date.parse(c.scheduled_at)===Date.parse(slot.scheduled_at))?.decision;
-  if(decision==='clear')return 'Mensualités vérifiées';
-  if(decision==='unpaid')return 'Annulé pour impayé · 0 €';
-  if(Date.parse(slot.scheduled_at)>Date.now()+86400000)return 'Contrôle prévu à J−1';
-  return 'Paiement à vérifier dans Spiffy';
+  const check=checks.find(c=>c.number===slot.number&&Date.parse(c.scheduled_at)===Date.parse(slot.scheduled_at));
+  const hours=(Date.parse(slot.scheduled_at)-Date.now())/3600000;
+  const final=check&&Date.parse(check.checked_at)>=Date.parse(slot.scheduled_at)-26*3600000;
+  if(final&&check.decision==='clear')return 'Mensualités vérifiées';
+  if(hours<=24)return 'Délai d’annulation passé · vérification administrative';
+  if(final)return 'Paiement à vérifier par l’admin avant H−24';
+  if(check?.precheck_decision==='unpaid')return 'Impayé à H−48 · recontrôle à H−26';
+  if(check?.precheck_decision==='clear')return 'Premier contrôle OK · recontrôle à H−26';
+  if(check?.precheck_decision==='unknown')return 'Paiement à vérifier par l’admin · recontrôle à H−26';
+  return hours>48?'Contrôles prévus à H−48 et H−26':'Contrôle du paiement en attente';
+}
+
+export async function upcomingPaymentAlerts(db,now=Date.now()) {
+  const from=new Date(now).toISOString(),to=new Date(now+48*3600000).toISOString();
+  const rows=await db(`onboarding_coaching_checks?scheduled_at=gte.${from}&scheduled_at=lte.${to}&decision=in.(unknown,unpaid)&select=number,scheduled_at,decision,precheck_decision,member:onboarding_cases!inner(id,preferred_name,display_name,coaching_at,sessions:onboarding_coaching_sessions(number,status,scheduled_at),organization:onboarding_case_organization(archived_at))&order=scheduled_at.asc`);
+  return rows.flatMap(check=>{
+    const member=check.member;
+    if(!member||[member.organization].flat().some(o=>o?.archived_at))return [];
+    const slot=coachingSlots(member,member.sessions).find(s=>s.number===check.number);
+    if(Date.parse(slot?.scheduled_at)!==Date.parse(check.scheduled_at)||!['planned','unpaid_cancelled'].includes(slot.status))return [];
+    const message=slot.status==='unpaid_cancelled'?'Annulé pour impayé · prévenir l’élève par email':check.precheck_decision==='unpaid'?'Impayé détecté · vérifier avec l’élève':'Paiement à vérifier dans Spiffy';
+    return [{id:member.id,name:member.preferred_name||member.display_name,at:slot.scheduled_at,message}];
+  });
 }
