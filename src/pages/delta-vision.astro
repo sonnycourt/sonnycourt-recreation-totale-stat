@@ -426,36 +426,38 @@ const intentions = [
       import { initTwoStepCheckout } from '../lib/delta-two-step-checkout.mjs';
       import { initDeltaPreviewOffer } from '../lib/delta-popup-preview.mjs';
       import { initDeltaMetaPixel } from '../lib/delta-meta-pixel.mjs';
-      import { hashDvpToken, readDvpToken, resolveDvpAccess } from '../lib/dvp-access-client.mjs';
+      import { validDvpToken, resolveDvpAccess } from '../lib/dvp-access-client.mjs';
       import { initDeltaAnalytics } from '../lib/delta-vision-analytics.mjs';
       import { initDeltaVideo } from '../lib/delta-vision-video.mjs';
       async function initializeDeltaPage() {
       let authority = null;
+      const params = new URLSearchParams(window.location.hash.slice(1));
+      const source = params.has('dvyt') ? 'dvyt' : 'dvp';
       const campaign = document.getElementById('bf-offer');
       if (campaign) {
         authority = {deadline: Date.parse(campaign.dataset.end!), serverNow: Date.now()};
-      } else if (hashDvpToken(window) !== null) {
+      } else if (params.has(source)) {
         // A personal link never falls back to a fresh browser offer.
         const purchaseLinks = [...document.querySelectorAll<HTMLAnchorElement>('[data-dv-buy]')];
         const block = (event: Event) => event.preventDefault();
         purchaseLinks.forEach(link => { link.removeAttribute('href'); link.setAttribute('aria-disabled','true'); link.addEventListener('click',block); });
         try {
-          const token = readDvpToken(window);
-          if (!token) throw Error('invalid_token');
+          const token = params.get(source);
+          if (!token || !validDvpToken(token)) throw Error('invalid_token');
           // Keep the personal deadline when navigating between page sections.
           document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach(link => {
             const section = link.getAttribute('href')?.slice(1);
-            if (section === undefined || section.startsWith('dvp=')) return;
+            if (section === undefined || section.startsWith(source+'=')) return;
             link.addEventListener('click', event => {
               const target = section ? document.getElementById(section) : document.body;
               if (!target) return;
               event.preventDefault();
-              const hash = new URLSearchParams({dvp:token,section});
+              const hash = new URLSearchParams({[source]:token,section});
               history.replaceState(null,'',`#${hash}`);
               target.scrollIntoView({behavior:'smooth'});
             });
           });
-          const access = await resolveDvpAccess(window,token);
+          const access = await resolveDvpAccess(window,token,source);
           document.querySelectorAll('.urgency-note').forEach(note => {
             note.textContent = 'Ton tarif personnel est disponible jusqu’à la fin de ce compte à rebours. Ensuite, Delta Vision est à 147 €.';
           });

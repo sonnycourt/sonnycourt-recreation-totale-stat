@@ -17,8 +17,8 @@ export function priorBrowserDeadline(doc,win){
  const valid=values.filter(x=>/^\d{10,16}$/.test(x||'')).map(Number).filter(x=>Number.isSafeInteger(x)&&x>0&&x<=Date.now()+86400000);
  return valid.length?Math.min(...valid):null;
 }
-export async function resolveDvpAccess(win,token){
- const r=await win.fetch('/.netlify/functions/dvp-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'resolve',token}),signal:AbortSignal.timeout(12000)});
+export async function resolveDvpAccess(win,token,source='dvp'){
+ const r=await win.fetch('/.netlify/functions/dvp-access',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:source==='dvyt'?'resolve_youtube':'resolve',token}),signal:AbortSignal.timeout(12000)});
  if(!r.ok)throw Error('access_unavailable');const b=await r.json();
  if(!b.ok||!validDvpToken(b.access?.token)||!Number.isFinite(Date.parse(b.access.expiresAt))||!Number.isFinite(Date.parse(b.access.serverNow)))throw Error('invalid_access');return b.access;
 }

@@ -4,9 +4,14 @@ export const config={path:'/.netlify/functions/dvp-access',rateLimit:{windowLimi
 export function createHandler({env=process.env,fetcher=fetch,db=dvpDb}={}){
  return async req=>{
   const {input,status}=await requestBody(req);if(status)return deltaJson(status,{ok:false});
-  if(!validToken(input.token)||!['resolve','progress'].includes(input.action))return deltaJson(400,{ok:false});
+  if(!validToken(input.token)||!['resolve','progress','resolve_youtube'].includes(input.action))return deltaJson(400,{ok:false});
   try{
     const options={env,fetcher};
+    if(input.action==='resolve_youtube'){
+      const rows=await db(`dvyt_access?token=eq.${input.token}&select=token,expires_at&limit=1`,options);
+      if(!rows?.[0])return deltaJson(404,{ok:false});
+      return deltaJson(200,{ok:true,access:publicAccess(rows[0])});
+    }
     const rows=await db(`dvp_access?token=eq.${input.token}&select=token,expires_at,position_seconds,offer_unlocked&limit=1`,options);
     if(!rows?.[0])return deltaJson(404,{ok:false});
     if(input.action==='progress'){

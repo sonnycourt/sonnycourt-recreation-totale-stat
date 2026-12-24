@@ -1,0 +1,115 @@
+---
+import { inspira } from '../data/inspira.mjs';
+import MarketingAttribution from '../components/MarketingAttribution.astro';
+import { responsiveDeltaImage } from '../lib/delta-vision-images.mjs';
+const poster = inspira.presentationPosterUrl;
+---
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="robots" content="noindex, nofollow"/>
+  <title>Delta Vision — Sonny Court</title>
+</head>
+<body>
+  <MarketingAttribution />
+  <main>
+    <section>
+      <div class="eyebrow">Offre de lancement</div>
+      <h1>Delta <em>Vision</em></h1>
+      <h2>12 minutes pour transformer ton état intérieur et attirer ce que tu veux.</h2>
+      <img src={poster} {...responsiveDeltaImage(poster,'(max-width: 560px) 90vw, 500px')} alt="Sonny en méditation dans la jungle" fetchpriority="high"/>
+      <form method="post">
+        <label for="email">Entre ton adresse e-mail pour débloquer ton offre de lancement.</label>
+        <input id="email" type="email" name="email" required maxlength="254" autocomplete="email" placeholder="Ton adresse e-mail"/>
+        <input type="text" name="website" hidden tabindex="-1" autocomplete="off"/>
+        <button type="submit">Je débloque mon offre <span aria-hidden="true">→</span></button>
+        <div role="alert"></div>
+        <small><svg width="13" height="13" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg>Ton e-mail reste confidentiel.</small>
+      </form>
+    </section>
+  </main>
+  <script>
+    import {validDvpToken} from '../lib/dvp-access-client.mjs';
+    const form=document.querySelector('form')!;
+    const button=form.querySelector('button')!;
+    const alertBox=form.querySelector('[role=alert]')!;
+    const reset=()=>{button.disabled=false;button.removeAttribute('aria-busy')};
+    window.addEventListener('pageshow',reset);
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      if(button.disabled)return;
+      const data=new FormData(form);
+      button.disabled=true;
+      button.setAttribute('aria-busy','true');
+      alertBox.textContent='';
+      try {
+        const response=await fetch('/.netlify/functions/dvyt-register',{
+          method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({email:data.get('email'),website:data.get('website'),offerRequested:true}),
+          signal:AbortSignal.timeout(28000)
+        });
+        const result=response.ok ? await response.json() : null;
+        if(!result?.ok || !validDvpToken(result.token)){
+          alertBox.textContent=response.status===400?'Vérifie ton adresse e-mail.':'Accès momentanément indisponible. Réessaie dans un instant.';
+          reset();return;
+        }
+        const next=new URL('/delta-vision/',location.origin);
+        const params=new URLSearchParams(location.search);
+        for(const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','sc_link']){
+          const value=params.get(key);
+          if(value)next.searchParams.set(key,value);
+        }
+        for(const [key,value] of Object.entries({utm_source:'youtube',utm_medium:'organic',utm_campaign:'dvyt'})){
+          if(!next.searchParams.has(key))next.searchParams.set(key,value);
+        }
+        next.hash=new URLSearchParams({dvyt:result.token}).toString();
+        location.assign(next.href);
+      } catch {
+        alertBox.textContent='Connexion interrompue. Réessaie dans un instant.';
+        reset();
+      }
+    });
+  </script>
+</body>
+</html>
+<style>
+  @font-face{font-family:Inter;src:url('/fonts/inter-latin.woff2') format('woff2');font-weight:100 900;font-display:swap}
+  *{box-sizing:border-box}
+  body{margin:0;background:#faf8f4;color:#292923;font:16px Inter,sans-serif;--coral:#b34f39}
+  main{min-height:100svh;display:flex;align-items:center;justify-content:center;padding:clamp(24px,4svh,56px) 0}
+  section{width:min(89%,500px);text-align:center}
+  .eyebrow{display:flex;align-items:center;justify-content:center;gap:14px;text-transform:uppercase;color:var(--coral);font-size:11px;letter-spacing:.2em;font-weight:600}
+  .eyebrow:before,.eyebrow:after{content:'';width:36px;height:1px;background:currentColor;opacity:.5}
+  h1{font:normal clamp(48px,14vw,74px)/1.05 Georgia,serif;letter-spacing:-.055em;margin:12px 0}
+  h2{color:#58564f;font-size:clamp(17px,4.5vw,21px);font-weight:450;line-height:1.4;letter-spacing:-.025em;text-wrap:balance;margin:0}
+  img{display:block;width:100%;aspect-ratio:1.94;object-fit:cover;object-position:center 62%;border-radius:18px;margin:clamp(18px,3svh,28px) auto}
+  form{width:100%;margin:0 auto}
+  label{display:block;margin:0 auto 14px;max-width:380px;font-size:16px;line-height:1.45;font-weight:550;text-wrap:balance}
+  input,button{font:inherit;width:100%;height:56px;border-radius:12px}
+  input{padding:0 18px;border:1px solid #d2c9bd;background:#fffefa;color:#292923}
+  input::placeholder{color:#77756d}
+  em{color:var(--coral)}
+  button{cursor:pointer;border-radius:100px;border:0;background:var(--coral);color:#fff;margin-top:12px;font-weight:650;position:relative;padding:0 36px}
+  button:hover{background:#973d2a}
+  button:disabled{cursor:progress;opacity:.7}
+  span{position:absolute;right:20px;font-size:21px;top:50%;transform:translateY(-50%)}
+  :focus-visible{outline:2px solid var(--coral);outline-offset:3px}
+  small,[role=alert]{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:14px;color:#706b62;font-size:12px;line-height:1.6}
+  [role=alert]{color:#9c321a;font-size:14px}
+  [role=alert]:empty{display:none}
+  @media(max-width:500px){
+    label{font-size:15px}
+    .eyebrow{font-size:10px}
+    img{aspect-ratio:1.78}
+  }
+  @media(max-height:740px){
+    main{padding:16px 0}
+    h1{font-size:clamp(44px,12vw,58px);margin:8px 0}
+    img{margin:14px auto;width:min(100%,39svh * 1.78,410px);aspect-ratio:1.95}
+    label{margin-bottom:10px}
+    input,button{height:49px}
+    small{margin-top:10px}
+  }
+</style>
