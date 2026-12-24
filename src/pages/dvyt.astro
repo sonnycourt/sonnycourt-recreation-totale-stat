@@ -31,6 +31,7 @@ const poster = inspira.presentationPosterUrl;
     </section>
   </main>
   <script>
+    import {rememberEmail} from '../lib/dvyt-prefill.mjs';
     import {validDvpToken} from '../lib/dvp-access-client.mjs';
     const form=document.querySelector('form')!;
     const button=form.querySelector('button')!;
@@ -65,6 +66,7 @@ const poster = inspira.presentationPosterUrl;
           if(!next.searchParams.has(key))next.searchParams.set(key,value);
         }
         next.hash=new URLSearchParams({dvyt:result.token}).toString();
+        rememberEmail(window,result.token,String(data.get('email') || ''));
         location.assign(next.href);
       } catch {
         alertBox.textContent='Connexion interrompue. Réessaie dans un instant.';

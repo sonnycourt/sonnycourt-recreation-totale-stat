@@ -426,6 +426,7 @@ const intentions = [
       import { initTwoStepCheckout } from '../lib/delta-two-step-checkout.mjs';
       import { initDeltaPreviewOffer } from '../lib/delta-popup-preview.mjs';
       import { initDeltaMetaPixel } from '../lib/delta-meta-pixel.mjs';
+      import { prefillEmail } from '../lib/dvyt-prefill.mjs';
       import { validDvpToken, resolveDvpAccess } from '../lib/dvp-access-client.mjs';
       import { initDeltaAnalytics } from '../lib/delta-vision-analytics.mjs';
       import { initDeltaVideo } from '../lib/delta-vision-video.mjs';
@@ -458,6 +459,7 @@ const intentions = [
             });
           });
           const access = await resolveDvpAccess(window,token,source);
+          if(source==='dvyt' && access.token===token) prefillEmail(window,document,token);
           document.querySelectorAll('.urgency-note').forEach(note => {
             note.textContent = 'Ton tarif personnel est disponible jusqu’à la fin de ce compte à rebours. Ensuite, Delta Vision est à 147 €.';
           });

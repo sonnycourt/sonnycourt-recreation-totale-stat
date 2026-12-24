@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import {rememberEmail,prefillEmail} from '../src/lib/dvyt-prefill.mjs';
+const data=new Map();
+const win={sessionStorage:{setItem:(k,v)=>data.set(k,v),getItem:k=>data.get(k)}};
+const input={value:''},doc={querySelector:()=>input};
+const token=crypto.randomUUID();
+const blocked={get sessionStorage(){throw Error('disabled')}};
+rememberEmail(blocked,token,'test@example.com');
+prefillEmail(blocked,doc,token);
+rememberEmail(win,token,' test+1@example.com ');
+prefillEmail(win,doc,crypto.randomUUID());
+assert.equal(input.value,'');
+prefillEmail(win,doc,token);
+assert.equal(input.value,'test+1@example.com');
+input.value='changed@example.com';
+prefillEmail(win,doc,token);
+assert.equal(input.value,'changed@example.com');
+input.value='';
+const clock=Date.now;
+try{Date.now=()=>clock()+86400001;prefillEmail(win,doc,token);assert.equal(input.value,'');}finally{Date.now=clock;}
+console.log('DVYT email prefill, isolation, expiry, edits and storage fallback OK');
