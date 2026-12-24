@@ -1,4 +1,5 @@
-import {deltaIdentity,deltaJson,saveDeltaSubscriber} from './lib/delta-vision-mailerlite.mjs';
+import {deltaIdentity,deltaJson} from './lib/delta-vision-mailerlite.mjs';
+import {byEmail,syncYoutube} from './lib/dvyt-mail.mjs';
 import {requestBody,dvpDb,validToken} from './lib/dvp-access.mjs';
 
 export const config={path:'/.netlify/functions/dvyt-register',rateLimit:{windowLimit:8,windowSize:60,aggregateBy:['ip','domain']}};
@@ -12,10 +13,6 @@ export function createHandler({env=process.env,fetcher=fetch}={}) {
     if(!env.MAILERLITE_API_KEY || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)
       return deltaJson(503,{ok:false});
     try {
-      await saveDeltaSubscriber(identity,{
-        env:{MAILERLITE_API_KEY:env.MAILERLITE_API_KEY,MAILERLITE_GROUP_DELTA_VISION_REGISTRATIONS:'207112373851391913'},
-        fetcher
-      });
       // Only the first insert sets the deadline. Concurrent retries never replace it.
       const key=env.SUPABASE_SERVICE_ROLE_KEY;
       const inserted=await fetcher(env.SUPABASE_URL+'/rest/v1/dvyt_access?on_conflict=email',{
@@ -24,10 +21,10 @@ export function createHandler({env=process.env,fetcher=fetch}={}) {
         body:JSON.stringify({email:identity.email}),signal:AbortSignal.timeout(5000)
       });
       if(!inserted.ok) throw Error('access_insert_failed');
-      const email=encodeURIComponent(JSON.stringify(identity.email));
-      const rows=await dvpDb('dvyt_access?select=token&email=eq.'+email+'&limit=1',{env,fetcher});
+      const rows=await dvpDb(byEmail(identity.email),{env,fetcher});
       const token=rows?.[0]?.token;
       if(!validToken(token)) throw Error('access_missing');
+      await syncYoutube(identity,rows[0],{env,fetcher});
       return deltaJson(200,{ok:true,token});
     } catch {
       return deltaJson(503,{ok:false});

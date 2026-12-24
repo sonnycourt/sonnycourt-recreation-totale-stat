@@ -1,3 +1,17 @@
+import {byEmail,syncYoutube} from './lib/dvyt-mail.mjs';
+import {dvpDb} from './lib/dvp-access.mjs';
+
+// A current YouTube offer has its own deadline. Do not start the generic
+// checkout follow-up as well, including for the hosted checkout callback.
+async function saveCheckout(identity){
+  if(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY){
+    const rows=await dvpDb(byEmail(identity.email),{
+      fetcher:(url,opts)=>fetch(url,{...opts,signal:AbortSignal.timeout(1800)})
+    }).catch(()=>null);
+    if(Date.parse(rows?.[0]?.expires_at)>Date.now())return syncYoutube(identity,rows[0]);
+  }
+  return saveDeltaSubscriber(identity);
+}
 import {deltaIdentity,deltaJson,saveDeltaSubscriber} from './lib/delta-vision-mailerlite.mjs';
 import {cleanMetaAttribution,recordMetaLead} from './lib/delta-meta-attribution.mjs';
 
@@ -30,6 +44,6 @@ export default async function handler(req) {
   // Trafic venu d'une pub Meta uniquement : Lead CAPI dédupliqué avec le pixel, puis mémorisation pour le Purchase serveur.
   // En parallèle de MailerLite pour ne pas allonger l'attente ; seul MailerLite décide du succès.
   const attribution=hosted?null:cleanMetaAttribution(input.meta);
-  const [saved]=await Promise.allSettled([saveDeltaSubscriber(identity),attribution?recordMetaLead({email:identity.email,attribution,req}):null]);
+  const [saved]=await Promise.allSettled([saveCheckout(identity),attribution?recordMetaLead({email:identity.email,attribution,req}):null]);
   return saved.status==='fulfilled'?reply(200,{ok:true}):reply(503,{ok:false});
 }
