@@ -10,7 +10,7 @@ export function offerFields({token,expires_at}){
   };
 }
 export function byEmail(email){
-  return 'dvyt_access?select=token,expires_at&email=eq.'+encodeURIComponent(JSON.stringify(email))+'&limit=1';
+  return 'dvyt_access?select=token,expires_at&email=eq.'+encodeURIComponent(email)+'&limit=1';
 }
 export async function syncYoutube(identity,row,{env=process.env,fetcher=fetch}={}){
   const fields=offerFields(row);

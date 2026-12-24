@@ -10,7 +10,7 @@ export function createHandler({env=process.env,fetcher=fetch}={}) {
     if(status) return deltaJson(status,{ok:false});
     const identity=deltaIdentity({email:input.email},{emailOnly:true});
     if(!identity || input.website || input.offerRequested!==true) return deltaJson(400,{ok:false});
-    if(!env.MAILERLITE_API_KEY || !env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)
+    if(!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY)
       return deltaJson(503,{ok:false});
     try {
       // Only the first insert sets the deadline. Concurrent retries never replace it.
@@ -24,7 +24,13 @@ export function createHandler({env=process.env,fetcher=fetch}={}) {
       const rows=await dvpDb(byEmail(identity.email),{env,fetcher});
       const token=rows?.[0]?.token;
       if(!validToken(token)) throw Error('access_missing');
-      await syncYoutube(identity,rows[0],{env,fetcher});
+      // The personal offer is already saved. A provider rejection must not block it.
+      try {
+        if(!env.MAILERLITE_API_KEY) throw Error('mail_config');
+        await syncYoutube(identity,rows[0],{env,fetcher});
+      } catch {
+        console.error('DVYT: subscriber sync failed after access creation');
+      }
       return deltaJson(200,{ok:true,token});
     } catch {
       return deltaJson(503,{ok:false});
